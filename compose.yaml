@@ -1,0 +1,31 @@
+services:                                         # each service = a DESCRIPTION of one container (image + settings)
+  db:                                             # SERVICE name (my choice) = also its ADDRESS on Compose's network (@db:5432)
+    image: postgres:18                            # the official PostgreSQL 18 image (the same as in tests.yml)
+    environment:                                  # settings for this container (like docker run -e ...)
+      POSTGRES_USER: postgres                     # the database USER (the default is "postgres"; written out so nothing is hidden)
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}   # from .env (docker compose read automatically); missing → STOP
+      POSTGRES_DB: faqbot                         # create this DATABASE (⚠ these 3 only apply the FIRST time, when the volume is empty)
+    volumes:
+      - db-data:/var/lib/postgresql               # keep PostgreSQL's data in the volume "db-data" (PG18 path) → survives "down"
+    healthcheck:                                  # "is PostgreSQL ready yet?" (used by depends_on below)
+      test: ["CMD-SHELL", "pg_isready -U postgres -d faqbot"]   # run pg_isready with sh INSIDE the db container
+      interval: 5s                                # ask every 5 seconds
+      timeout: 5s                                 # wait at most 5 s for an answer
+      retries: 10                                 # 10 fails in a row → "unhealthy"
+                                                  # NO ports: → only api reaches it (inside the network); no clash with Windows' 5432
+                                                  # NO 0.0.0.0 from me → the official image already listens on 0.0.0.0
+
+  api:                                            # SERVICE name for MY app (lined up with db:, both under services:)
+    build: .                                      # build MY image from the Dockerfile in this folder ("up --build" after code changes)
+    environment:                                  # environment variables passed INTO the container (not in the image)
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/faqbot   # host = db (the service), NOT localhost
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}   # from .env; never baked into the image (.env is in .dockerignore)
+    ports:
+      - "8000:8000"                               # LAPTOP:CONTAINER, the bridge from my browser (outside Docker) into api
+    depends_on:                                   # (underscore!) start api only after...
+      db:
+        condition: service_healthy                # ...db's health check passes (so db.py doesn't get "Connection refused")
+
+volumes:                                          # (top level, lined up with services:)
+  db-data:                                        # CREATE the volume "db-data" (kept by Docker, outside the containers)
+
