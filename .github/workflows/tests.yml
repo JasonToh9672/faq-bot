@@ -6,16 +6,16 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
-    services:                              # extra programs GitHub starts BEFORE the steps run
-      postgres:
+    services:                              # each service = one container; GitHub starts them with Docker BEFORE the steps run
+      postgres:                            # the SERVICE name (my choice); Docker gives the container its own longer name
         image: postgres:18                 # the official PostgreSQL 18 Docker image (Session 19!)
-        env:
+        env:                               # SETTINGS FOR THE CONTAINER (like docker run -e ...):
           POSTGRES_USER: postgres          # the username (if left out, it defaults to "postgres")
           POSTGRES_PASSWORD: postgres      # the password for this throwaway database
-          POSTGRES_DB: faqbot_test         # create this database when it starts
+          POSTGRES_DB: faqbot_test         # create this database when the container starts
         ports:
-          - 5432:5432                      # LAPTOP:CONTAINER, the same -p idea from Docker
-        options: >-
+          - 5432:5432                      # GITHUB'S COMPUTER:CONTAINER, the same -p idea from Docker
+        options: >-                        # extra docker run settings (">-" = these lines are one long line)
           --health-cmd pg_isready
           --health-interval 5s
           --health-timeout 5s
