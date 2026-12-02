@@ -1,6 +1,7 @@
 services:                                         # each service = a DESCRIPTION of one container (image + settings)
   db:                                             # SERVICE name (my choice) = also its ADDRESS on Compose's network (@db:5432)
     image: postgres:18                            # the official PostgreSQL 18 image (the same as in tests.yml)
+    restart: unless-stopped                       # come back after a crash or a reboot (not if I stopped it myself)
     environment:                                  # settings for this container (like docker run -e ...)
       POSTGRES_USER: postgres                     # the database USER (the default is "postgres"; written out so nothing is hidden)
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}   # from .env (docker compose read automatically); missing → STOP
@@ -17,6 +18,7 @@ services:                                         # each service = a DESCRIPTION
 
   api:                                            # SERVICE name for MY app (lined up with db:, both under services:)
     build: .                                      # build MY image from the Dockerfile in this folder ("up --build" after code changes)
+    restart: unless-stopped                       # same for my app
     environment:                                  # environment variables passed INTO the container (not in the image)
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/faqbot   # host = db (the service), NOT localhost
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}   # from .env; never baked into the image (.env is in .dockerignore)
