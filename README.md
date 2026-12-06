@@ -1,87 +1,166 @@
-# FAQ Bot
+# FAQ Bot API
+
+A FastAPI web API where users sign up, log in, and ask customer-support questions. Each user gets answers from a FAQ file, and their own chat history is saved in PostgreSQL.
 
 [![Tests](https://github.com/JasonToh9672/faq-bot/actions/workflows/tests.yml/badge.svg)](https://github.com/JasonToh9672/faq-bot/actions/workflows/tests.yml)
 
-A chatbot that answers questions using a FAQ file. It runs in two ways: as a terminal chat app, or as a web API built with FastAPI.
+**Live demo:** http://54.66.1.144:8000/docs
 
-## Features
+> The demo runs on plain HTTP (no HTTPS yet), so please sign up with a made-up username and password.
 
-- Answers questions by finding keywords from `faq.txt`
-- Shows the full chat history and the total message count when the user types "quit"
-- Saves every message to `log.json` with its time, role, and content
-- Remembers previous conversations by loading `log.json` when the bot starts
-- Coloured terminal output using the `rich` library
-- Web API with endpoints to ask questions, list the FAQ keywords, and view the chat history
-- Input validation with Pydantic: empty or overly long questions are rejected with a `422` error before they reach the bot
+## What it does
 
-## How to run
+- **Sign up and log in** with a username and password; login returns a JWT access token
+- **Ask questions** (`/ask`) and get answers from `faq.txt` (refunds, passwords, delivery, support, accounts, payment)
+- **Private history:** each user only sees their own questions and answers (`/history`)
+- **Saved in PostgreSQL**, so the history survives restarts
+- **Public FAQ list** (`/faq`) that works without logging in
 
-1. Clone the repo and enter the folder
-```bash
-git clone https://github.com/JasonToh9672/faq-bot
-cd faq-bot
+## Screenshots
+
+**All endpoints in Swagger UI** (the 🔒 ones need a login):
+
+![Swagger UI with all endpoints](docs/images/01-docs.png)
+
+**Logged in with the Authorize button:**
+
+![Authorize dialog showing Authorized](docs/images/02-authorized.png)
+
+**Asking a question:**
+
+![POST /ask returning an answer](docs/images/03-ask.png)
+
+**My own chat history:**
+
+![GET /history returning only my messages](docs/images/04-history.png)
+
+## Tech stack
+
+- **API:** Python 3.13, FastAPI, Pydantic (input validation)
+- **Database:** PostgreSQL 18 with psycopg 3
+- **Auth:** PyJWT (access tokens), pwdlib with Argon2 (password hashing)
+- **Tests:** pytest, GitHub Actions with a PostgreSQL service
+- **Containers:** Docker, Docker Compose
+- **Cloud:** AWS EC2, Systems Manager Parameter Store, IAM role, Elastic IP
+
+## API endpoints
+
+| Method | Endpoint | Login needed? | What it does |
+|---|---|---|---|
+| POST | `/signup` | No | Create an account (username 3–30 characters, password 8–100). `409` if the username is taken. |
+| POST | `/login` | No | Check the password and return a JWT access token (valid for 30 minutes) |
+| GET | `/me` | Yes | Show the logged-in user's id and username |
+| POST | `/ask` | Yes | Ask a question, get an answer, and save both to my history |
+| GET | `/faq` | No | List the topics the bot knows |
+| GET | `/history` | Yes | Show only my own questions and answers |
+
+Example: `POST /ask` with the body
+
+```json
+{ "question": "What is the delivery time" }
 ```
-2. Create a virtual environment
-```bash
-python -m venv .venv
-```
-3. Activate it
 
-**For Windows**
-```bash
-.venv\Scripts\activate
-```
-**For Mac or Linux**
-```bash
-source .venv/bin/activate
-```
-4. Install the packages and run
-```bash
-python -m pip install -r requirements.txt
-python main.py
-```
+returns
 
-## Run as an API
-
-After steps 1–4 above, start the API server:
-```bash
-fastapi dev api.py
-```
-Then open http://127.0.0.1:8000/docs in your browser to try the endpoints.
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/ask` | Ask a question and get an answer |
-| GET | `/faq` | List all the keywords the bot knows |
-| GET | `/history` | View the chat history |
-
-Example request body for `/ask`:
 ```json
 {
-  "question": "How do I get a refund?"
+  "question": "What is the delivery time",
+  "answer": "Delivery takes 3-5 working days within Malaysia."
 }
 ```
 
-Example response:
-```json
-{
-  "question": "How do I get a refund?",
-  "answer": "You can request a refund within 7 days of purchase."
-}
+## How it's deployed
+
+```
+Browser ──HTTP :8000──► AWS EC2 server (Ubuntu, t3.micro)
+                          ├─ api container (FastAPI + uvicorn) ── port 8000 open to everyone
+                          └─ db container (PostgreSQL 18) ─────── not exposed: only the api container can reach it
 ```
 
-## Known limitations
+- **One EC2 server** runs both containers with **Docker Compose**.
+- **Security group (firewall):** port 8000 is open to everyone, SSH (22) only from my IP, and the database port (5432) is closed.
+- **No secret files on the server:** the database password and the JWT signing key are stored encrypted in **AWS Parameter Store**. The server reads them with its **IAM role** (least privilege: it can only read `/faq-bot/*`) through `compose.sh`, so there are no `.env` files and no access keys on the server.
+- **Restarts by itself:** both containers use `restart: unless-stopped`, so the app comes back after a reboot, and the data lives in a Docker volume.
+- **Fixed address:** an **Elastic IP**, so the link stays the same.
+- **Deploying a change:** commit on my laptop → `git push` → `git pull` on the server → `./compose.sh up -d --build`.
 
-- **Shared history:** all API users share one chat history, so users can see each other's questions.
-- **No persistence for the API:** the API's chat history is stored in memory, so it is lost when the server restarts.
-- **Simple keyword matching:** the bot matches text inside words, not whole words, so it can give wrong answers (e.g. "ladybug" matches "bug").
+## Run it locally
 
-**Planned improvements:** a database so the history survives restarts, and user login so each user only sees their own history.
+### Option A: with Docker (recommended)
+
+1. Clone the repo:
+   ```bash
+   git clone https://github.com/JasonToh9672/faq-bot
+   cd faq-bot
+   ```
+2. Copy the example settings file:
+   ```bash
+   copy .env.example .env     # Windows
+   cp .env.example .env       # Mac or Linux
+   ```
+3. In `.env`, set `POSTGRES_PASSWORD` and `SECRET_KEY`. To make a random key:
+   ```bash
+   python -c "import secrets; print(secrets.token_hex(32))"
+   ```
+4. Start the API and the database:
+   ```bash
+   docker compose up -d --build
+   ```
+5. Open http://localhost:8000/docs
+
+### Option B: without Docker
+
+Needs Python 3.13 and PostgreSQL installed, with a database called `faqbot`.
+
+1. Create and activate a virtual environment, then install the packages:
+   ```bash
+   python -m venv .venv
+   .venv\Scripts\activate            # Windows
+   source .venv/bin/activate         # Mac or Linux
+   python -m pip install -r requirements.txt
+   ```
+2. Copy `.env.example` to `.env` and fill in `DATABASE_URL` and `SECRET_KEY`.
+3. Create the tables, then start the server:
+   ```bash
+   python db.py
+   python -m uvicorn api:app --reload
+   ```
+4. Open http://127.0.0.1:8000/docs
+
+## Tests
+
+The 14 tests in `test_api.py` cover signup, login, tokens, `/ask`, and private history. They use a **separate database** (`faqbot_test`) that is emptied before every test, so they never touch real data. The URL must contain "test", or the tests refuse to run.
+
+1. Create a database called `faqbot_test` and set `TEST_DATABASE_URL` in `.env`.
+2. Run:
+   ```bash
+   python -m pytest
+   ```
+
+**GitHub Actions** runs all the tests on every push, with its own PostgreSQL 18 service (see the badge at the top).
+
+## Security notes
+
+- Passwords are **hashed with Argon2**, never stored as plain text.
+- Login gives the **same error** for an unknown username and a wrong password, so nobody can find out which usernames exist.
+- Tokens **expire after 30 minutes**.
+- Each user can **only read their own history**.
+- **Secrets are never in Git:** `.env` is in `.gitignore` and `.dockerignore`, and the server reads its secrets from Parameter Store.
+
+## Known limitations and next steps
+
+- **No HTTPS or domain name yet:** the demo uses plain HTTP.
+- **Simple keyword matching:** the bot matches text inside words, so it can give wrong answers (e.g. "ladybug" matches "bug").
+- **One small server:** no load balancer and no automatic backups.
+- **No rate limiting** on login or signup.
 
 ## What I learned
 
-- How to split code into module files and import them
-- That keyword matching is weak because it matches text inside words, not whole words (e.g. "bug" also matches "ladybug")
-- How to save and load data with JSON instead of plain text, so it can be read back as Python dicts
-- How FastAPI decides where each parameter comes from: the URL path, the query string, or the JSON body (a Pydantic model)
-- That with Pydantic validation, invalid input gets a `422` response and my function never runs, so I don't need to write the checks myself
+- How to design tables in PostgreSQL and query them safely from Python with `%s` parameters
+- How login works: hashing passwords with Argon2, creating and checking JWTs, and protecting endpoints with FastAPI's `Depends`
+- How to test an API against a separate test database with pytest fixtures, and run the tests automatically on every push with GitHub Actions
+- How to package the app with Docker and run the API and database together with Docker Compose
+- How to deploy on AWS EC2: security groups, SSH keys, and secrets from Parameter Store through an IAM role instead of access keys
+- That with Pydantic validation, invalid input gets a `422` response and my function never runs
+
+The original terminal version of the bot is still in `main.py`.
