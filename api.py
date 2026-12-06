@@ -7,7 +7,7 @@ from faq_bot import FAQBot
 
 bot = FAQBot("faq.txt", "api")
 
-app = FastAPI()
+app = FastAPI(title="FAQ Bot API")
 
 
 class AskRequest(BaseModel):
